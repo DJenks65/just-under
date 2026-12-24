@@ -109,7 +109,7 @@ const Snd = {
     }
     if (this.c.state === "suspended") this.c.resume();
   },
-  setVol(v) { this.vol = v; if (this.m) this.m.gain.setTargetAtTime(v, this.c.currentTime, .05); },
+  setVol(v, m = this.mvol) { this.mvol = m; this.vol = v; if (this.m) this.m.gain.setTargetAtTime(v, this.c.currentTime, .05); },
   hz: m => 440 * 2 ** ((m - 69) / 12),
   tone(midi, at, len, vol, type = "sine", o = {}) {
     const c = this.c, t = at, g = c.createGain(), os = c.createOscillator(); os.type = type;
@@ -152,56 +152,99 @@ const Snd = {
       winner() { T.noise(t, 2.2, .3, 150, 6000, { peak: .95 }); for (let i = 0; i < 16; i++) T.tone(55 + i, t + i * .137, .13, .07, "triangle"); const s = t + 2.2;[[48, 60, 64, 67], [53, 60, 65, 69], [55, 62, 67, 71], [48, 64, 67, 72, 76]].forEach((c, i) => T.chord(c, s + [0, .5, .85, 1.2][i], i === 3 ? 3 : .42, .05)); [72, 76, 79, 84, 88, 91, 96].forEach((m, i) => T.bell(m, s + 1.2 + i * .09, .13, 1.4)); [96, 91, 88, 91, 96, 100].forEach((m, i) => T.bell(m, s + 2.1 + i * .13, .08, 1)); }
     }[name] || (() => { }))();
   },
-  /* ----- Music: three original loops, no drum kit. Chosen in Settings. ----- */
-  ep(m, t, len, v, bus, e) { // electric piano
-    const c = this.c, f = this.hz(m), o = c.createOscillator(), md = c.createOscillator(), mg = c.createGain(), g = c.createGain();
-    o.frequency.value = f; md.frequency.value = f * 2; mg.gain.setValueAtTime(f * 1.1, t); mg.gain.exponentialRampToValueAtTime(f * .08, t + .5); md.connect(mg).connect(o.frequency);
-    g.gain.setValueAtTime(.0001, t); g.gain.linearRampToValueAtTime(v, t + .008); g.gain.exponentialRampToValueAtTime(v * .35, t + len * .6); g.gain.exponentialRampToValueAtTime(.0001, t + len);
-    o.connect(g); g.connect(bus); if (e) g.connect(e); o.start(t); md.start(t); o.stop(t + len + .05); md.stop(t + len + .05);
+  /* ----- Music: three original beats, plus any songs the host adds ----- */
+  kick(t, v, g, d) {
+    const c = this.c, o = c.createOscillator(), a = c.createGain(); o.frequency.setValueAtTime(165, t); o.frequency.exponentialRampToValueAtTime(48, t + .09);
+    a.gain.setValueAtTime(v, t); a.gain.setValueAtTime(v, t + .03); a.gain.exponentialRampToValueAtTime(.0001, t + .3); o.connect(a).connect(g); o.start(t); o.stop(t + .32);
+    this.noise(t, .018, v * .5, 3500, 1200, { peak: .02, bus: g });
+    if (d) { d.gain.setValueAtTime(.4, t); d.gain.linearRampToValueAtTime(1, t + .2); } // everything else dips for a moment, which gives the beat its bounce
   },
-  low(m, t, len, v, bus) { this.tone(m, t, len, v, "triangle", { lp: 380, bus, a: .012, hold: 1 }); this.tone(m, t, len, v * .7, "sine", { bus, a: .012, hold: 1 }); },
+  clap(t, v, g, e) { v *= 1.9; [0, .011, .023].forEach(x => this.noise(t + x, .03, v * .8, 1700, 1300, { q: 1.1, peak: .03, bus: g })); this.noise(t + .03, .17, v, 1800, 1100, { q: .8, peak: .02, bus: g }); if (e) this.noise(t + .03, .1, v * .3, 1800, 1200, { q: .8, peak: .02, bus: e }); },
+  snare(t, v, g) { v *= 1.5; this.tone(57, t, .12, v * .9, "triangle", { to: 48, bus: g, a: .002 }); this.noise(t, .17, v * 1.3, 2600, 1900, { q: .5, peak: .02, bus: g }); },
+  hat(t, len, v, g) { this.noise(t, len, v * 4.5, 7500, 9500, { type: "highpass", q: .7, peak: .04, bus: g }); },
+  syn(m, t, len, v, o) { // a synth note whose filter opens and closes
+    v *= m > 54 ? 1.9 : .85; const c = this.c, f = c.createBiquadFilter(), a = c.createGain(); f.type = "lowpass"; f.Q.value = o.q ?? 3; f.frequency.setValueAtTime(o.from ?? 300, t); f.frequency.exponentialRampToValueAtTime(o.cut, t + (o.at ?? .012)); f.frequency.exponentialRampToValueAtTime(o.end ?? o.cut * .3, t + len);
+    a.gain.setValueAtTime(.0001, t); a.gain.linearRampToValueAtTime(v, t + .006); a.gain.setValueAtTime(v, t + len * .55); a.gain.exponentialRampToValueAtTime(.0001, t + len);
+    (o.det || [0]).forEach(x => { const w = c.createOscillator(); w.type = o.type || "sawtooth"; w.frequency.value = this.hz(m); w.detune.value = x; w.connect(f); w.start(t); w.stop(t + len + .03); });
+    f.connect(a); a.connect(o.bus); if (o.e) a.connect(o.e);
+  },
   styles: {
-    // After Hours: slow, confident groove in a minor key
-    hours: { bpm: 90, swing: .2, ch: [[38, [57, 60, 64, 65]], [38, [57, 60, 64, 65]], [43, [57, 59, 65, 64]], [43, [57, 59, 62, 65]], [46, [57, 60, 62, 65]], [46, [57, 60, 62, 65]], [45, [55, 60, 62, 64]], [45, [55, 58, 61, 65]]],
-      step(T, st, bar, root, ch, t, S, g, e, calm) {
-        const b = { 0: [0, 3], 3: [0, 1.4], 6: [12, 1.2], 7: [7, 1.6], 10: [0, 2.4], 14: [10, 1.4] }[st]; if (b) T.low(root + b[0], t, S * b[1], .1, g);
-        if (st === 0) ch.forEach(m => T.tone(m, t, S * 17, .02, "sawtooth", { lp: 620, a: .6, hold: 1, bus: g }));
-        if (st === 3 || (st === 10 && bar % 2)) ch.forEach((m, k) => T.ep(m, t + k * .009, st === 3 ? 1.5 : .6, .085, g, e));
-        if (calm) return;
-        if (st === 4 || st === 12) { T.noise(t, .09, .1, 1900, 1500, { q: 2.5, peak: .04, bus: g }); T.noise(t + .012, .07, .06, 2600, 2000, { q: 2, peak: .04, bus: g }); }
-        if (st % 2 === 0) T.noise(t, .045, st % 4 === 2 ? .022 : .01, 7500, 8500, { type: "highpass", peak: .1, bus: g });
-        const l = bar % 4 === 1 ? { 6: 69, 8: 72, 11: 69 } : bar % 4 === 3 ? { 6: 67, 9: 65, 12: 62 } : {}; if (l[st]) T.tone(l[st], t, .32, .085, "sawtooth", { lp: 1300, bus: g, echo: e });
+    // Prime Time: bright, bouncy dance track
+    prime: { bpm: 122, swing: .12, ch: [[45, [57, 60, 64, 67]], [41, [57, 60, 64, 65]], [48, [55, 60, 64, 67]], [43, [55, 59, 62, 67]]],
+      step(T, st, B, root, ch, t, S, g, e, d, calm) {
+        const sec = B % 16 >> 2, full = !calm && sec !== 2;
+        if (st % 4 === 0) T.kick(t, .62, g, d);
+        if (st === 4 || st === 12) T.clap(t, calm ? .16 : .26, g, e);
+        if (st % 4 === 2) T.hat(t, .11, .1, g); else if (st % 2) T.hat(t, .035, .045, g);
+        const b = { 0: 0, 2: 12, 3: 0, 6: 12, 8: 0, 10: 12, 11: 7, 14: 12, 15: 10 }[st]; if (b != null) T.syn(root + b, t, S * 1.7, .17, { cut: 950, from: 220, q: 5, bus: d });
+        const hit = B % 2 ? [0, 3, 6, 10, 13] : [3, 6, 11, 14]; if (hit.includes(st)) ch.forEach(m => T.syn(m + 12, t, .16, calm ? .022 : .038, { cut: 3200, det: [-9, 8], bus: d, e: full ? e : null }));
+        if (st === 0) ch.forEach(m => T.syn(m, t, S * 16, .013, { cut: 900, from: 500, at: .4, end: 700, q: .5, det: [-6, 6], bus: d }));
+        const L = [{ 0: 69, 3: 72, 6: 74, 8: 76, 11: 74, 14: 72 }, { 0: 69, 3: 72, 6: 69, 10: 67, 12: 69 }, { 0: 76, 3: 79, 6: 76, 8: 74, 11: 72, 14: 74 }, { 0: 74, 3: 71, 6: 74, 10: 79, 12: 78, 13: 79 }][B % 4];
+        if (!calm && (sec === 1 || sec === 3) && L[st]) T.syn(L[st], t, S * 2.2, .075, { cut: 3600, type: "sawtooth", det: [-7, 0, 7], q: 2, bus: g, e });
+        if (!calm && sec === 2) T.syn(ch[[0, 2, 1, 3][st % 4]] + 12, t, S * 1.2, .05, { cut: 900 + 170 * ((B % 4) * 16 + st) / 4, type: "square", bus: d, e });
+        if (!calm && B % 8 === 7 && st >= 8) T.snare(t, .05 + (st - 8) * .016, g); if (!calm && B % 8 === 7 && st === 0) T.noise(t, S * 16, .07, 500, 7000, { peak: .95, bus: g });
       } },
-    // Slow Burn: warm and spacious
-    burn: { bpm: 74, swing: .1, ch: [[41, [56, 60, 63, 67]], [46, [56, 60, 62, 65]], [39, [55, 58, 62, 65]], [44, [55, 60, 63, 67]]],
-      step(T, st, bar, root, ch, t, S, g, e, calm) {
-        if (st === 0 || st === 10) T.low(root, t, S * (st ? 5 : 9), .09, g);
-        if (st === 0) ch.forEach(m => T.tone(m, t, S * 17, .024, "sawtooth", { lp: 700, a: .9, hold: 1, bus: g }));
-        const arp = { 2: 0, 4: 1, 6: 2, 8: 3, 11: 2, 14: 1 }[st]; if (arp != null) T.ep(ch[arp] + (bar % 2 && st > 6 ? 12 : 0), t, 1.8, .11, g, e);
-        if (!calm && st % 4 === 2) T.noise(t, .05, .013, 7500, 8500, { type: "highpass", peak: .1, bus: g });
+    // Showdown: driving electro with big synth hits
+    show: { bpm: 128, swing: 0, ch: [[38, [57, 62, 65, 69]], [34, [58, 62, 65, 70]], [41, [57, 60, 65, 69]], [36, [55, 60, 64, 67]]],
+      step(T, st, B, root, ch, t, S, g, e, d, calm) {
+        const sec = B % 16 >> 2;
+        if (st % 4 === 0 || (st === 14 && B % 4 === 3)) T.kick(t, .64, g, d);
+        if (st % 8 === 4) { T.clap(t, calm ? .15 : .24, g, e); if (!calm) T.snare(t, .1, g); }
+        T.hat(t, st % 4 === 2 ? .09 : .028, st % 4 === 2 ? .09 : .04, g);
+        const open = 500 + 1500 * (.5 - .5 * Math.cos(((B % 8) * 16 + st) / 128 * 2 * Math.PI)); if (st % 4) T.syn(root + [0, 0, 12, 0, 0, 0, 12, 10, 0, 0, 12, 0, 0, 7, 12, 10][st], t, S * .95, .14, { cut: open, from: 180, q: 7, bus: d });
+        T.syn(root, t, S * .9, st % 4 ? 0.0001 : .1, { cut: 300, from: 150, q: 1, bus: d });
+        const big = { 0: 5, 6: 2.4, 10: 3.6 }[st]; if (big && (st === 0 || !calm)) ch.forEach(m => T.syn(m, t, S * big, calm ? .02 : .04, { cut: 3000, from: 600, at: .03, det: [-11, 10], q: 1, bus: d, e: calm ? null : e }));
+        const L = [{ 2: 74, 4: 77, 7: 76, 10: 74, 12: 72, 14: 74 }, { 2: 74, 4: 77, 7: 79, 10: 81, 14: 77 }, { 2: 81, 4: 79, 7: 77, 10: 76, 12: 77, 14: 79 }, { 2: 76, 4: 74, 7: 72, 10: 76, 12: 79 }][B % 4];
+        if (!calm && sec % 2 && L[st]) T.syn(L[st], t, S * 1.9, .07, { cut: 4200, type: "square", det: [-6, 6], q: 2, bus: g, e });
+        if (!calm && B % 8 === 7 && st >= 4) T.snare(t, .03 + st * .008, g);
       } },
-    // Night Drive: sleek pulsing synth
-    drive: { bpm: 104, swing: 0, ch: [[45, [57, 60, 64, 67]], [45, [57, 60, 64, 71]], [41, [57, 60, 64, 65]], [41, [57, 60, 64, 67]], [38, [57, 60, 62, 65]], [38, [57, 62, 64, 65]], [40, [57, 59, 62, 64]], [40, [56, 59, 62, 64]]],
-      step(T, st, bar, root, ch, t, S, g, e, calm) {
-        if (st % 2 === 0) T.low(root - (root > 43 ? 12 : 0) + (st === 14 ? 12 : 0), t, S * 1.6, st % 4 ? .045 : .06, g);
-        if (st === 0) ch.forEach(m => T.tone(m, t, S * 17, .04, "sawtooth", { lp: 1100, a: .4, hold: 1, bus: g }));
-        const open = 1100 + 1500 * (.5 - .5 * Math.cos((bar * 16 + st) / 128 * 2 * Math.PI));
-        if (!calm || st % 4 === 0) T.tone(ch[[0, 2, 1, 3, 2, 1, 3, 2][st % 8]] + (st % 8 > 4 ? 12 : 0), t, .32, .2, "sawtooth", { lp: open, bus: g, echo: e });
-        if (!calm && st % 4 === 2) T.noise(t, .04, .018, 7500, 8500, { type: "highpass", peak: .1, bus: g });
+    // Block Party: funky break with a rubbery bass line
+    block: { bpm: 108, swing: .24, ch: [[40, [56, 62, 67, 71]], [40, [56, 62, 67, 71]], [45, [55, 61, 64, 71]], [40, [56, 62, 67, 71]]],
+      step(T, st, B, root, ch, t, S, g, e, d, calm) {
+        const sec = B % 16 >> 2;
+        if ([0, 7, 10].includes(st) || (B % 4 === 3 && st === 13)) T.kick(t, .62, g, d);
+        if (st === 4 || st === 12) { T.snare(t, .22, g); T.clap(t, .13, g, calm ? null : e); } if (!calm && (st === 9 || st === 15)) T.snare(t, .045, g);
+        if (st % 2 === 0) T.hat(t, st === 14 ? .12 : .035, .07, g); else T.hat(t, .02, .03, g);
+        const b = (B % 2 ? { 0: 0, 2: 12, 3: 10, 6: 7, 7: 10, 10: 12, 12: 0, 14: 3, 15: 4 } : { 0: 0, 3: 0, 5: 12, 6: 10, 8: 0, 10: 3, 11: 4, 14: 7 })[st]; if (b != null) T.syn(root + b, t, S * 1.35, .19, { cut: b === 12 ? 2400 : 1200, from: 260, q: 6, bus: d });
+        const k = B % 2 ? [2, 5, 6, 11] : [2, 6, 9, 14]; if (k.includes(st)) ch.forEach(m => T.syn(m, t, .09, calm ? .025 : .042, { cut: 3800, type: "square", q: 4, bus: g }));
+        const h = sec % 2 ? { 0: 1.4, 3: 1.4, 6: 3.5 } : B % 4 === 3 ? { 8: 1.2, 11: 1.2, 14: 1.8 } : {}; if (!calm && h[st] && (B % 2 === 0 || sec % 2 === 0)) ch.slice(1).forEach(m => T.syn(m + 5 * (st === 3), t, S * h[st], .05, { cut: 2800, from: 700, at: .04, det: [-8, 9], q: 1, bus: g, e }));
+        const L = { 0: 67, 2: 69, 3: 71, 6: 74, 8: 71, 10: 69, 11: 67, 14: 64 }; if (!calm && sec % 2 && B % 2 && L[st]) T.syn(L[st], t, S * 1.6, .07, { cut: 3400, det: [-5, 5], q: 3, bus: g, e });
       } }
   },
-  ahead: 1.3,
-  music(on, style = "hours", calm = false) {
-    if (!this.c) return; if (!this.styles[style]) style = "hours";
-    if (this.mus && on && this.mus.style === style) { this.mus.calm = calm; this.mus.g.gain.setTargetAtTime(calm ? .55 : .95, this.c.currentTime, .8); return; }
-    if (this.mus) { const b = this.mus; this.mus = null; clearInterval(b.iv); b.g.gain.cancelScheduledValues(0); b.g.gain.setTargetAtTime(0, this.c.currentTime, .35); setTimeout(() => { b.g.disconnect(); b.e.disconnect(); }, 2500); }
-    if (!on) return;
-    const g = this.c.createGain(); g.gain.value = .0001; g.gain.setTargetAtTime(calm ? .55 : .95, this.c.currentTime, .5); g.connect(this.m);
-    const e = this.c.createGain(); e.gain.value = .8; e.connect(this.echo);
-    const sty = this.styles[style], b = this.mus = { g, e, i: 0, next: this.c.currentTime + .1, style, calm }, S = 60 / sty.bpm / 4;
-    const run = () => { while (b.next < this.c.currentTime + this.ahead) { const st = b.i % 16, bar = Math.floor(b.i / 16), [root, ch] = sty.ch[bar % sty.ch.length]; sty.step(this, st, bar % 8, root, ch, Math.max(b.next, this.c.currentTime) + (st % 2 ? S * sty.swing : 0), S, g, e, b.calm); b.next += S; b.i++; } };
+  ahead: 1.3, mvol: .8, want: 0,
+  level(calm) { return (calm ? .62 : 1) * this.mvol; },
+  stop() {
+    const b = this.mus; this.mus = null; if (!b) return;
+    if (b.el) { let v = b.el.volume; const s = v / 12, iv = setInterval(() => { v -= s; if (v <= 0) { clearInterval(iv); b.el.pause(); b.el.src = ""; } else b.el.volume = v; }, 50); return; }
+    clearInterval(b.iv); b.g.gain.cancelScheduledValues(0); b.g.gain.setTargetAtTime(0, this.c.currentTime, .2); setTimeout(() => { b.g.disconnect(); b.e.disconnect(); }, 2000);
+  },
+  music(on, style = "prime", calm = false) {
+    if (!this.c) return; const own = /^(my|file):/.test(style); if (!own && !this.styles[style]) style = "prime";
+    if (this.mus && on && this.mus.style === style) { const b = this.mus; b.calm = calm; if (b.el) b.el.volume = Math.min(1, this.vol * this.level(calm)); else b.g.gain.setTargetAtTime(this.level(calm) * .72, this.c.currentTime, .3); return; }
+    if (on && own && this.want === style) return; // still loading
+    this.stop(); this.want = 0; if (!on) return;
+    if (own) {
+      this.want = style; const fail = () => { if (this.want === style) { this.want = 0; this.music(true, "prime", calm); } }; // missing here? play a built-in track instead
+      Tunes.url(style).then(u => { if (this.want !== style) return; if (!u) return fail(); const el = new Audio(u); el.loop = true; el.volume = Math.min(1, this.vol * this.level(calm)); el.onerror = () => { if (this.mus?.el === el) { this.mus = null; this.want = style; fail(); } }; this.want = 0; this.mus = { el, style, calm }; el.play().catch(() => { }); }, fail);
+      return;
+    }
+    const c = this.c, g = c.createGain(), d = c.createGain(), e = c.createGain(); g.gain.value = .0001; g.gain.setTargetAtTime(this.level(calm) * .72, c.currentTime, .06); g.connect(this.m); d.connect(g); e.gain.value = .55; e.connect(this.echo);
+    const sty = this.styles[style], b = this.mus = { g, e, d, i: 0, next: c.currentTime + .12, style, calm, beat: { bpm: sty.bpm, t0: Net.now() + 120 } }, S = 60 / sty.bpm / 4; this.echo.delayTime.value = S * 3;
+    const run = () => { while (b.next < c.currentTime + this.ahead) { const st = b.i % 16, B = Math.floor(b.i / 16), [root, ch] = sty.ch[B % sty.ch.length]; if (b.next > c.currentTime - .02) sty.step(this, st, B, root, ch, Math.max(b.next, c.currentTime) + (st % 2 ? S * sty.swing : 0), S, g, e, d, b.calm); b.next += S; b.i++; } };
     run(); b.iv = setInterval(run, 150);
   }
+};
+
+/* Songs the host adds. Files are kept in this browser; songs in my-music.js travel with the game. */
+const Tunes = {
+  builtIn: [["prime", "Prime Time: bouncy dance"], ["show", "Showdown: driving electro"], ["block", "Block Party: funky break"]], mine: [],
+  db() { return this._db ||= new Promise((ok, no) => { const r = indexedDB.open("just-under-music", 1); r.onupgradeneeded = () => r.result.createObjectStore("songs", { keyPath: "id" }); r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); }); },
+  async tx(mode, f) { const db = await this.db(); return new Promise((ok, no) => { const t = db.transaction("songs", mode), r = f(t.objectStore("songs")); t.oncomplete = () => ok(r.result); t.onerror = t.onabort = () => no(t.error); }); },
+  async load() { try { this.mine = (await this.tx("readonly", s => s.getAll())).map(x => [x.id, x.name]); } catch { this.mine = []; } },
+  async add(file) { const id = "my:" + uid(), name = file.name.replace(/\.\w+$/, "").slice(0, 60); await this.tx("readwrite", s => s.put({ id, name, blob: file })); navigator.storage?.persist?.(); await this.load(); return id; },
+  async remove(id) { await this.tx("readwrite", s => s.delete(id)); await this.load(); },
+  get shared() { return (window.MY_MUSIC || []).filter(x => x?.file).map(x => ["file:" + x.file, x.name || x.file]); },
+  async url(id) { if (id.startsWith("file:")) return id.slice(5); const r = await this.tx("readonly", s => s.get(id)); return r && URL.createObjectURL(r.blob); }
 };
 
 /* ---------- QR code (byte mode, medium error correction, up to 213 characters) ---------- */

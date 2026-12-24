@@ -27,13 +27,14 @@ async function Host() {
   });
   const newCode = () => Array.from({ length: 4 }, () => "BCDFGHJKLMNPQRSTVWXZ"[Math.random() * 20 | 0]).join("");
   const teamName = i => "Team " + (i + 1), fill = f => Array.from({ length: MAXP }, (_, i) => f(i));
-  const DEF = { title: "Just Under", sub: "Get as close as you can. Just don't go over.", count: 4, names: fill(teamName), start: 1000, min: 100, timer: 30, audio: "host", vol: 80, rule: "low", pct: 50, yr: 50, rise: 0, song: "hours", showCode: true, nameMode: "host", joinedOnly: true };
+  const DEF = { title: "Just Under", sub: "Get as close as you can. Just don't go over.", count: 4, names: fill(teamName), start: 1000, min: 100, timer: 30, audio: "host", vol: 80, rule: "low", pct: 50, yr: 50, rise: 0, song: "prime", mvol: 80, showCode: true, nameMode: "host", joinedOnly: true };
   let G = store.get("lii-game", null) || { code: newCode(), cfg: DEF, banks: fill(() => DEF.start), mult: 1, phase: "title", final: false, round: null, played: [], lastId: null, nextId: null, music: false, no: 0, timer: null };
   G.cfg = { ...DEF, ...G.cfg };
   if (G.cfg.title === "Lock It In") Object.assign(G.cfg, { title: DEF.title, sub: DEF.sub });
   // Games saved by an older version had four seats; make room for all of them.
   G.cfg.names = fill(i => G.cfg.names[i] || teamName(i)); G.banks = fill(i => G.banks[i] ?? G.cfg.start); G.seen ||= {}; G.raw ||= {};
   if (G.round && G.round.p.length < MAXP) { G.round = null; G.timer = null; if (G.phase === "question") G.phase = "board"; }
+  if (["hours", "burn", "drive"].includes(G.cfg.song)) G.cfg.song = "prime";
   let claims = {}, joins = {}, online = {}, inputs = {}, connected = true, saveErr = "";
   const wins = {}; let displays = null, saveT;
 
@@ -64,7 +65,7 @@ async function Host() {
     const r = R(), q = r && findQ(r), c = G.cfg;
     const rule = { mode: c.rule, pct: c.pct, yr: c.yr };
     return {
-      seq: Net.now(), code: G.code, url: joinUrl(), showCode: c.showCode, title: c.title, sub: c.sub, phase: G.phase, final: G.final, mult: G.mult, min: minNow(), rule, music: G.music, song: c.song, audio: c.audio, vol: c.vol, fx: G.fx || null, timer: G.timer,
+      seq: Net.now(), code: G.code, url: joinUrl(), showCode: c.showCode, title: c.title, sub: c.sub, phase: G.phase, final: G.final, mult: G.mult, min: minNow(), rule, music: G.music, song: c.song, mvol: c.mvol, beat: c.audio === "host" ? Snd.mus?.beat || null : null, audio: c.audio, vol: c.vol, fx: G.fx || null, timer: G.timer,
       round: r && { id: r.id, n: r.n, final: r.final, stage: r.stage, text: q.text, fmt: q.fmt, unit: q.unit || "", late: !!r.late, np: rids().length, ...(r.stage === "answer" ? { answer: q.answer } : {}) },
       players: ids().map(i => { const p = r?.p[i], out = r && r.stage !== "wager" && p.w == null; return { i, name: c.names[i], bank: r?.stage === "answer" && !out && !(p.wr && p.gr) ? r.snap[i] : G.banks[i], on: !!online["p" + i], ...(out ? { sit: true } : p ? { wl: p.w != null, gl: p.g != null, w: p.wr ? p.w : null, g: p.gr ? p.g : null, gr: p.gr, ...(r.stage === "answer" ? { res: p.gr ? p.res : "hid", d: p.wr && p.gr ? p.d : null } : {}) } : {}) }; })
     };
@@ -72,7 +73,7 @@ async function Host() {
   // Phones get a small shared message plus one line about themselves, so 100 players don't each download everybody's scores.
   let sent = {}, rulesErr = false;
   const publish = () => {
-    const { players, seq, fx, url, sub, music, song, audio, vol, showCode, ...lite } = pub, top = Math.max(0, ...players.map(p => p.bank)), out = {};
+    const { players, seq, fx, url, sub, music, song, mvol, beat, audio, vol, showCode, ...lite } = pub, top = Math.max(0, ...players.map(p => p.bank)), out = {};
     lite.top = top; lite.tops = players.filter(p => p.bank === top).length; lite.nameMode = G.cfg.nameMode; lite.count = G.cfg.count;
     const all = { public: JSON.stringify(pub), lite: JSON.stringify(lite), names: G.cfg.nameMode === "host" ? JSON.stringify(G.cfg.names.slice(0, G.cfg.count)) : "[]" };
     players.forEach(p => all["you/p" + p.i] = JSON.stringify({ ...p, on: undefined, rid: R()?.id, named: G.cfg.nameMode !== "typed" || !!G.raw[p.i] }));
@@ -84,7 +85,7 @@ async function Host() {
   let pub, dragging = null;
   const push = fx => {
     if (fx) { G.fx = { n: Net.now(), k: fx }; if (G.cfg.audio === "host") Snd.play(fx); }
-    Snd.setVol(G.cfg.vol / 100);
+    Snd.setVol(G.cfg.vol / 100, G.cfg.mvol / 100);
     Snd.music(G.cfg.audio === "host" && G.music, G.cfg.song, G.phase !== "title");
     store.set("lii-game", G); pub = publicState();
     clearTimeout(soonT); soonT = soonFx = null; publish(); relay(); draw();
@@ -224,7 +225,7 @@ async function Host() {
     <section class="col"><div class="setbar"><select class="sel" id="ss" aria-label="Question set"></select>
       <div class="row"><button class="b go sm" data-a="addq">Add question</button><button class="b sm" data-a="sets">Manage sets</button></div></div><div id="ql"></div></section>
     <section class="col mid"><div class="now" id="now"></div><div class="ctl"><span>Points</span><div class="row" id="mu"></div><label for="ts">Timer</label><div class="row"><input class="sel num" id="ts" type="number" min="3" max="600"><span class="note">seconds</span><button class="b" data-a="timer" id="tb"></button><span class="tl num" id="tl"></span></div></div><div class="teams" id="tms"></div></section>
-    <section class="col"><h2>On screen now</h2><div class="prev"><iframe id="pv" src="?screen&preview" title="Game screen preview" tabindex="-1"></iframe></div><div id="scr"></div><div id="jn"></div></section>
+    <section class="col"><h2>On screen now</h2><div class="prev"><iframe id="pv" src="?screen&preview" title="Game screen preview" tabindex="-1"></iframe></div><div id="scr"></div><div id="mz"></div><div id="jn"></div><input type="file" id="af" accept="audio/*,.mp3,.m4a,.wav,.ogg" multiple hidden></section>
   </div><dialog id="dlg"></dialog>`;
   const cache = {}; const put = (id, h) => { if (cache[id] !== h) { cache[id] = h; $("#" + id).innerHTML = h; } };
   const size = () => { const p = $(".prev"); $("#pv").style.transform = `scale(${p.clientWidth / 1920})`; }; addEventListener("resize", size); size();
@@ -269,6 +270,10 @@ async function Host() {
       <p class="note">${displays ? "If a screen opens in a window, click it once to fill the screen." : "Drag the window to your TV or projector, then click it once to fill the screen."}</p>
       <div class="row">${"getScreenDetails" in window ? '<button class="b sm" data-a="detect">Find connected displays</button>' : ""}</div>
       <div class="row"><button class="b sm" data-a="copyscr">Copy link for a smart TV or another computer</button></div>`);
+    const opt = l => l.map(([id, n]) => `<option value="${esc(id)}"${id === G.cfg.song ? " selected" : ""}>${esc(n)}</option>`).join(""), yours = [...Tunes.shared, ...Tunes.mine], own = G.cfg.song.startsWith("my:");
+    put("mz", `<div class="blk"><h2 style="margin:0">Music</h2><select class="sel" id="sg" aria-label="Song"><optgroup label="Built in">${opt(Tunes.builtIn)}</optgroup>${yours.length ? `<optgroup label="Your music">${opt(yours)}</optgroup>` : ""}</select>
+      <div class="row"><button class="b sm ${G.music ? "" : "go"}" data-a="music">${G.music ? "Stop music" : "Play music"}</button><button class="b sm" data-a="addsong">Add music</button>${own ? '<button class="b sm ghost" data-a="delsong">Remove this song</button>' : ""}</div>${own ? `<p class="note">${G.cfg.audio === "screen" ? "Sound is set to the game screen. This song only plays there if that screen is on this computer." : "This song is saved in this browser on this computer."}</p>` : ""}</div>`);
+    if ($("#sg").value !== G.cfg.song && [...$("#sg").options].some(o => o.value === G.cfg.song)) $("#sg").value = G.cfg.song;
     const nm = G.cfg.nameMode;
     put("jn", `<div class="blk"><h2 style="margin:0">Joining the game</h2><div class="jq">${qrSvg(joinUrl())}<div><span class="note">Room code</span><b>${esc(G.code)}</b><button class="b sm" data-a="copy">Copy join link</button></div></div>
       ${sw("showCode", G.cfg.showCode, "Show QR and room code on screen")}${sw("nameMode:typed", nm === "typed", "Players type their own names")}${sw("nameMode:code", nm === "code", "Give everyone a fun code name")}${sw("joinedOnly", G.cfg.joinedOnly, "Leave out seats nobody joined")}
@@ -338,19 +343,19 @@ async function Host() {
       <fieldset><legend>Discourage playing it safe</legend><label class="fld">Low guesses<select name="rule" ${busy}><option value="off">Low guesses are always safe</option><option value="low">A guess that's too low loses its points</option><option value="last">The lowest guess loses its points (3 or more teams)</option><option value="both">Both: too low, and the lowest guess</option></select></label>
       <div class="two"><label class="fld">Too low is under this percent of the answer<input name="pct" type="number" min="1" max="99" ${busy} value="${c.pct}"></label><label class="fld">For year questions, more than this many years early<input name="yr" type="number" min="1" max="1000" ${busy} value="${c.yr}"></label></div>
       <label class="fld">Raise the fewest points to play after every question by<input name="rise" inputmode="numeric" ${busy} value="${c.rise}"></label><p class="note">When a low-guess rule is on, not guessing also loses. The closest team never loses points, but a guess that's too low can't win any.</p></fieldset>
-      <div class="two"><label class="fld">Music<select name="song"><option value="hours">After Hours: smooth groove</option><option value="burn">Slow Burn: warm and mellow</option><option value="drive">Night Drive: sleek synth</option></select></label><label class="fld">Volume<input name="vol" type="range" min="0" max="100" value="${c.vol}"></label></div>
+      <div class="two"><label class="fld">Music level<input name="mvol" type="range" min="0" max="100" value="${c.mvol}"></label><label class="fld">Overall volume<input name="vol" type="range" min="0" max="100" value="${c.vol}"></label></div>
       <label class="fld">Play sound from<select name="audio"><option value="host">This computer</option><option value="screen">The game screen</option></select></label>`,
       ["Save", f => {
         const n = k => num(f[k].value), whole = (v, lo, hi = 1e12) => Number.isInteger(v) && v >= lo && v <= hi, start = n("start"), min = n("min"), count = n("count"), pct = n("pct"), yr = n("yr"), rise = n("rise");
         if (!whole(count, 2, 100)) return "The number of players needs to be from 2 to 100."; if (!whole(start, 1)) return "Starting points need to be a whole number above zero."; if (!whole(min, 1)) return "The fewest points to play needs to be a whole number above zero.";
         if (!whole(pct, 1, 99)) return "The too-low percent needs to be from 1 to 99."; if (!whole(yr, 1)) return "The number of years needs to be a whole number above zero."; if (!whole(rise, 0)) return "The raise needs to be a whole number, zero or higher.";
         const fresh = G.phase === "title" && !G.played.length; keep();
-        Object.assign(c, { title: f.title.value.trim() || DEF.title, sub: f.sub.value.trim(), count, names: nms.map((x, i) => x.trim() || teamName(i)), start, min, rule: f.rule.value, pct, yr, rise, song: f.song.value, audio: f.audio.value, vol: +f.vol.value });
+        Object.assign(c, { title: f.title.value.trim() || DEF.title, sub: f.sub.value.trim(), count, names: nms.map((x, i) => x.trim() || teamName(i)), start, min, rule: f.rule.value, pct, yr, rise, mvol: +f.mvol.value, audio: f.audio.value, vol: +f.vol.value });
         if (fresh) G.banks = fill(() => start); push();
       }], '<button type="button" class="b" id="rc" ' + busy + '>New room code</button>' + (PRACTICE ? "" : '<button type="button" class="b ghost" id="so">Sign out</button>'));
     const keep = () => $$("[data-n]", f).forEach(e => nms[+e.dataset.n] = e.value);
     const boxes = () => { keep(); const n = Math.min(MAXP, Math.max(0, Math.floor(+f.count.value) || 0)); $("#nms").innerHTML = Array.from({ length: n }, (_, i) => `<input data-n="${i}" maxlength="22" aria-label="Name ${i + 1}" value="${esc(nms[i])}">`).join(""); $("#cn").textContent = n > 95 ? "Firebase's free plan allows 100 connections in total, and this page and each game screen use one too. Plan on about 95 players, or upgrade Firebase for more." : ""; };
-    boxes(); f.count.oninput = boxes; f.audio.value = c.audio; f.rule.value = c.rule; f.song.value = c.song;
+    boxes(); f.count.oninput = boxes; f.audio.value = c.audio; f.rule.value = c.rule;
     $("#rc").onclick = () => { G.code = newCode(); claims = {}; joins = {}; online = {}; inputs = {}; G.seen = {}; G.raw = {}; dlg.close(); openRoom(); toast("New room code: " + G.code); };
     if ($("#so")) $("#so").onclick = () => Net.logout().then(() => location.reload());
   };
@@ -394,7 +399,7 @@ async function Host() {
   app.addEventListener("click", e => {
     Snd.unlock(); const b = e.target.closest("[data-a]"); if (!b || b.disabled) return; const [a, x] = b.dataset.a.split(":"), v = b.dataset.v;
     const L = {
-      step: () => step()[1]?.(), copy: () => copy(joinUrl(), "Join link copied"), copyscr: () => copy(base() + "?screen&room=" + G.code, "Screen link copied"), settings, sets: manage, addq: () => editQ(null), edit: () => editQ(v), detect, disp: () => present(x),
+      step: () => step()[1]?.(), copy: () => copy(joinUrl(), "Join link copied"), copyscr: () => copy(base() + "?screen&room=" + G.code, "Screen link copied"), settings, addsong: () => $("#af").click(), delsong: () => ask("Remove this song?", esc(Tunes.mine.find(x => x[0] === G.cfg.song)?.[1] || "") + " will be removed from this browser.", "Remove", async () => { const id = G.cfg.song; G.cfg.song = "prime"; push(); await Tunes.remove(id); draw(); }), sets: manage, addq: () => editQ(null), edit: () => editQ(v), detect, disp: () => present(x),
       new: () => ask("Start a new game?", "Every score goes back to the starting points and all questions become unplayed.", "New game", A.newGame),
       next: () => { if (v === R()?.qid && live()) return; G.nextId = v; push(); }, mult: () => A.mult(+v), revW: () => A.revW(+v), revG: () => A.revG(+v), revB: () => A.revB(+v), hideW: () => A.hideW(+v), hideG: () => A.hideG(+v), redoW: () => A.redoW(+v), redoG: () => A.redoG(+v), forceW: () => force(+v, "W"), forceG: () => force(+v, "G"),
       more: () => more(+v), nameMode: () => A.nameMode(x),
@@ -402,6 +407,13 @@ async function Host() {
     };
     (L[a] || A[a])?.();
   });
+  $("#mz").addEventListener("change", e => { if (e.target.id === "sg") { G.cfg.song = e.target.value; push(); } });
+  $("#af").onchange = async e => {
+    const files = [...e.target.files]; e.target.value = ""; let last, bad = 0;
+    for (const f of files) { if (!/^audio\//.test(f.type) && !/\.(mp3|m4a|wav|ogg|aac|flac)$/i.test(f.name)) { bad++; continue; } try { last = await Tunes.add(f); } catch { bad++; } }
+    if (last) { G.cfg.song = last; push(); } toast(bad ? `${bad} file${bad > 1 ? "s" : ""} couldn't be added. Use MP3, M4A or WAV files.` : files.length > 1 ? `Added ${files.length} songs` : "Song added");
+  };
+  Tunes.load().then(() => { if (G.cfg.song.startsWith("my:") && !Tunes.mine.some(x => x[0] === G.cfg.song)) G.cfg.song = "prime"; draw(); });
   $("#ss").onchange = e => switchSet(e.target.value);
   $("#ts").onchange = e => { G.cfg.timer = Math.min(600, Math.max(3, Math.round(+e.target.value) || 30)); e.target.value = G.cfg.timer; push(); };
   const ql = $("#ql"), clr = () => $$(".ov-a,.ov-b", ql).forEach(x => x.classList.remove("ov-a", "ov-b"));

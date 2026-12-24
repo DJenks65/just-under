@@ -47,20 +47,20 @@ function Player(room) {
   const wait = (p, h, sub, extra = "") => set(`${head(p)}${totals(p)}<div class="pc">${extra}<h1>${h}</h1><p>${sub}</p></div>${S.phase === "title" ? `<button class="lnk" data-k="${S.nameMode === "typed" ? "rename" : "leave"}">${S.nameMode === "typed" ? "Change my name" : S.nameMode === "code" ? "Leave the game" : "Switch team"}</button>` : ""}`);
 
   function draw() {
-    const s = S; if (!s) { mood("#0f1f3d"); return set(`<div class="pc"><h1>Room ${esc(room)}</h1><p>Waiting for the host to open the game…</p><a class="lnk" href="?">Use a different code</a></div>`); }
+    const s = S; if (!s) { mood("#0a1226"); return set(`<div class="pc"><h1>Room ${esc(room)}</h1><p>Waiting for the host to open the game…</p><a class="lnk" href="?">Use a different code</a></div>`); }
     if (me != null && me >= s.count) seat(null);
-    const nameForm = (h, b) => { mood("#0f1f3d"); if ($("#nf") && !err) return; set(`<form class="pc" id="nf"><h1>${h}</h1><p>What name should go on the big screen?</p>${err ? `<div class="bad2" role="alert">${err}</div>` : ""}<input name="n" maxlength="22" autocomplete="off" aria-label="Your name" required><button class="cta">${b}</button></form>`); };
+    const nameForm = (h, b) => { mood("#0a1226"); if ($("#nf") && !err) return; set(`<form class="pc" id="nf"><h1>${h}</h1><p>What name should go on the big screen?</p>${err ? `<div class="bad2" role="alert">${err}</div>` : ""}<input name="n" maxlength="22" autocomplete="off" aria-label="Your name" required><button class="cta">${b}</button></form>`); };
     if (me == null) {
       if (!claims) return set(`<div class="pc"><h1>${esc(s.title)}</h1><p>Joining…</p></div>`);
       if (s.nameMode === "typed") return nameForm(esc(s.title), "Join the game");
-      mood("#0f1f3d"); const e = err ? `<div class="bad2" role="alert">${err}</div>` : "";
+      mood("#0a1226"); const e = err ? `<div class="bad2" role="alert">${err}</div>` : "";
       if (s.nameMode === "code") return set(`<div class="pc"><h1>${esc(s.title)}</h1><p>You'll get a code name when you join.</p>${e}<button class="cta" data-k="code">Get my code name</button></div>`);
       const big = names.length > 12, list = names.map((n, i) => ({ n, i })).filter(x => x.n.toLowerCase().includes(q.toLowerCase())).map(({ n, i }) => { const c = claims["p" + i], own = c === Net.uid; return `<button style="--c:${COLORS[i]}" data-k="seat${i}" ${c && !own ? "disabled" : ""}>${esc(n)}${c ? `<small>${own ? "Tap to rejoin" : "Taken"}</small>` : ""}</button>`; }).join("") || "<p>No name matches that.</p>";
       if (big && $("#find")) { const l = $("#plist"); if (l.innerHTML !== list) l.innerHTML = list; return; }
       return set(`<div class="pc ${big ? "top" : ""}"><h1>${esc(s.title)}</h1><p>Who are you playing as?</p>${e}${big ? '<input class="find" id="find" placeholder="Find your name" aria-label="Find your name" autocomplete="off">' : ""}<div class="pick" id="plist">${list}</div></div>`);
     }
     if (!offs.length) seat(me);
-    if (!Y) { mood("#0f1f3d"); return set(`<div class="pc"><h1>${esc(s.title)}</h1><p>Joining…</p></div>`); }
+    if (!Y) { mood("#0a1226"); return set(`<div class="pc"><h1>${esc(s.title)}</h1><p>Joining…</p></div>`); }
     if (s.nameMode === "typed" && (!Y.named || renaming)) return nameForm(renaming ? "Change your name" : "One more thing", "Save my name");
     const p = team(), r = s.phase === "question" ? s.round : null, k = r ? r.id + r.stage : s.phase;
     if (k !== key) {
@@ -68,25 +68,25 @@ function Player(room) {
       if (r && r.stage === "locked" && key === r.id + "guess" && !p.gl && sent !== r.id + "g" && ok(draft, "g", p)) send("g", +draft);
       if (key !== r?.id + "guess" || r.stage !== "locked") draft = ""; key = k;
     }
-    if (s.phase === "title") { mood("#0f1f3d"); return s.nameMode === "code" ? set(`${head(p)}<div class="pc"><p>Your code name is</p><div class="cname">${esc(p.name)}</div><p>Look for it on the big screen. The game starts soon.</p></div><button class="lnk" data-k="leave">Leave the game</button>`) : wait(p, "You're in!", "Watch the big screen. The game starts soon."); }
-    if (s.phase === "final") { mood("#66141f"); return wait(p, "Final question", "This time you can play every point you have."); }
-    if (s.phase === "winner") { const w = p.bank >= s.top; if (held !== "win") { mood("#0f1f3d"); if (!heldT) heldT = setTimeout(() => { held = "win"; heldT = null; draw(); if (w) buzz([80, 60, 80, 60, 200]); }, 2600); return wait(p, "And the winner is…", "Look at the big screen"); } mood(w ? "#1a6a4b" : "#0f1f3d"); return wait(p, w ? "You won!" : "Good game!", `You finished with ${pts(p.bank)}`); }
-    if (!r) { mood("#0f1f3d"); return wait(p, "Get ready", "The next question is coming up."); }
-    if (p.sit) { mood("#0f1f3d"); return wait(p, "You're in!", "You'll play from the next question."); }
+    if (s.phase === "title") { mood("#0a1226"); return s.nameMode === "code" ? set(`${head(p)}<div class="pc"><p>Your code name is</p><div class="cname">${esc(p.name)}</div><p>Look for it on the big screen. The game starts soon.</p></div><button class="lnk" data-k="leave">Leave the game</button>`) : wait(p, "You're in!", "Watch the big screen. The game starts soon."); }
+    if (s.phase === "final") { mood("#5c1512"); return wait(p, "Final question", "This time you can play every point you have."); }
+    if (s.phase === "winner") { const w = p.bank >= s.top; if (held !== "win") { mood("#0a1226"); if (!heldT) heldT = setTimeout(() => { held = "win"; heldT = null; draw(); if (w) buzz([80, 60, 80, 60, 200]); }, 2600); return wait(p, "And the winner is…", "Look at the big screen"); } mood(w ? "#1a6a4b" : "#0a1226"); return wait(p, w ? "You won!" : "Good game!", `You finished with ${pts(p.bank)}`); }
+    if (!r) { mood("#0a1226"); return wait(p, "Get ready", "The next question is coming up."); }
+    if (p.sit) { mood("#0a1226"); return wait(p, "You're in!", "You'll play from the next question."); }
     const my = mine?.rid === r.id ? mine : {};
     if (r.stage === "wager") {
-      mood(r.final ? "#4d142e" : "#0f3a47");
+      mood(r.final ? "#4a1414" : "#0c2747");
       if (p.bank <= 0) return wait(p, "Out of points", "You can still guess for fun.");
       if (p.wl || sent === r.id + "w") return wait(p, "Locked in", my.w != null ? `You're playing ${pts(my.w)}` : "Your points are in.", LOCK);
       return pad("w", p, r);
     }
     if (r.stage === "guess") {
-      mood(r.final ? "#4d142e" : "#30205a");
+      mood(r.final ? "#4a1414" : "#271a52");
       if (p.gl || sent === r.id + "g") return wait(p, "Locked in", my.g != null ? `Your guess: ${esc(fmtVal(my.g, r))}` : "Your guess is in.", LOCK);
       return pad("g", p, r);
     }
-    if (r.stage === "locked") { mood(r.final ? "#4d142e" : "#21173d"); return wait(p, p.gl ? "Guesses locked" : r.late ? "Time's up" : "Guesses locked", my.g != null ? `Your guess: ${esc(fmtVal(my.g, r))}` : "You didn't lock in a guess.", LOCK); }
-    if (held !== r.id) { mood("#103f31"); if (!heldT) heldT = setTimeout(() => { held = r.id; heldT = null; draw(); if (p.res === "win") buzz([60, 50, 160]); }, 2500); return set(`${head(p)}<div class="pc"><h1>Here comes the answer…</h1></div>`); }
+    if (r.stage === "locked") { mood(r.final ? "#4a1414" : "#17113a"); return wait(p, p.gl ? "Guesses locked" : r.late ? "Time's up" : "Guesses locked", my.g != null ? `Your guess: ${esc(fmtVal(my.g, r))}` : "You didn't lock in a guess.", LOCK); }
+    if (held !== r.id) { mood("#0d2230"); if (!heldT) heldT = setTimeout(() => { held = r.id; heldT = null; draw(); if (p.res === "win") buzz([60, 50, 160]); }, 2500); return set(`${head(p)}<div class="pc"><h1>Here comes the answer…</h1></div>`); }
     if (!p.res || p.res === "hid" || p.d == null) { mood("#33405f"); return wait(p, "Hang tight", `The answer was ${esc(fmtVal(r.answer, r))}.<br>Your result is coming up on the big screen.`); }
     mood(p.res === "win" ? "#1a6a4b" : p.d < 0 || ["over", "low", "last", "skip"].includes(p.res) ? "#8f2f28" : "#33405f");
     wait(p, { win: p.g === r.answer ? "Exactly right!" : "You're the closest!", over: "You went over", low: "Too low", last: "Lowest guess", skip: "No guess", lowbest: "Closest, but too low", safe: "Not the closest", none: "No guess" }[p.res], (p.res === "win" ? `You won ${pts(p.d)}` : p.d < 0 ? `You lost ${pts(-p.d)}` : "Your score stays the same.") + `<br>The answer was ${esc(fmtVal(r.answer, r))}.`);
