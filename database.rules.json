@@ -9,12 +9,36 @@
         "public": {
           ".read": "auth != null",
           ".write": "auth != null && root.child('rooms/' + $room + '/owner').val() === auth.uid",
-          ".validate": "newData.isString() && newData.val().length < 20000"
+          ".validate": "newData.isString() && newData.val().length < 60000"
+        },
+        "lite": {
+          ".read": "auth != null",
+          ".write": "auth != null && root.child('rooms/' + $room + '/owner').val() === auth.uid",
+          ".validate": "newData.isString() && newData.val().length < 5000"
+        },
+        "names": {
+          ".read": "auth != null",
+          ".write": "auth != null && root.child('rooms/' + $room + '/owner').val() === auth.uid",
+          ".validate": "newData.isString() && newData.val().length < 10000"
+        },
+        "you": {
+          "$p": {
+            ".read": "auth != null && root.child('rooms/' + $room + '/claims/' + $p).val() === auth.uid",
+            ".write": "auth != null && root.child('rooms/' + $room + '/owner').val() === auth.uid",
+            ".validate": "newData.isString() && newData.val().length < 500"
+          }
         },
         "claims": {
           ".read": "auth != null",
           "$p": {
-            ".write": "auth != null && $p.matches(/^p[0-3]$/) && root.child('rooms/' + $room + '/owner').exists() && (root.child('rooms/' + $room + '/owner').val() === auth.uid || ((!data.exists() || data.val() === auth.uid) && (!newData.exists() || newData.val() === auth.uid)))"
+            ".write": "auth != null && $p.matches(/^p[0-9][0-9]?$/) && root.child('rooms/' + $room + '/owner').exists() && (root.child('rooms/' + $room + '/owner').val() === auth.uid || ((!data.exists() || data.val() === auth.uid) && (!newData.exists() || newData.val() === auth.uid)))"
+          }
+        },
+        "joins": {
+          ".read": "auth != null && root.child('rooms/' + $room + '/owner').val() === auth.uid",
+          "$p": {
+            ".write": "auth != null && (root.child('rooms/' + $room + '/owner').val() === auth.uid || root.child('rooms/' + $room + '/claims/' + $p).val() === auth.uid)",
+            ".validate": "newData.isString() && newData.val().length < 60"
           }
         },
         "inputs": {

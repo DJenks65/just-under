@@ -9,12 +9,21 @@ const pts = n => num0(n) + (Math.abs(Math.round(n)) === 1 ? " point" : " points"
 const fmtVal = (v, q) => {
   if (v == null) return "No guess";
   const f = q.fmt === "year" ? String(v) : Number(v).toLocaleString("en-US", { maximumFractionDigits: 4 });
-  return (q.fmt === "money" ? "$" : "") + f + (q.unit ? " " + q.unit : "");
+  return (q.fmt === "money" ? "$" : "") + f + (q.fmt === "pct" ? "%" : "") + (q.unit ? " " + q.unit : "");
 };
-const COLORS = ["#c4402f", "#2b6cb3", "#2a7a5f", "#7b4cae"];
+const COLORS = ["#c4402f", "#2b6cb3", "#2a7a5f", "#7b4cae", ...Array.from({ length: 96 }, (_, i) => `hsl(${Math.round((i * 137.5 + 24) % 360)} 48% ${[34, 40, 29][i % 3]}%)`)];
+const MAXP = 100;
 const LOCK = '<svg class="lk" viewBox="0 0 24 24" aria-hidden="true"><path class="shackle" d="M7 11V8a5 5 0 0 1 10 0v3" fill="none" stroke="currentColor" stroke-width="2.6"/><rect x="4" y="11" width="16" height="11" rx="2.5" fill="currentColor"/></svg>';
 const minBet = (bank, min) => Math.min(min, bank);
 const maxBet = (bank, min, final) => final ? bank : Math.min(bank, Math.max(min, Math.floor(bank / 2)));
+/* The "too low" line for one question: year questions use a number of years, everything else a percent of the answer */
+const tooLow = (g, a, fmt, rule) => fmt === "year" ? g < a - rule.yr : g < a * rule.pct / 100;
+const ruleText = (fmt, rule, n) => {
+  if (!rule || rule.mode === "off") return "";
+  const low = rule.mode !== "last" || n < 3, last = rule.mode !== "low" && n >= 3, bits = [];
+  if (low) bits.push(fmt === "year" ? `more than ${rule.yr} years early` : `under ${rule.pct}% of the answer`); if (last) bits.push("the lowest guess");
+  return "Loses points: over, " + (bits.length > 1 ? bits.join(", or ") : "or " + bits[0]);
+};
 const store = {
   get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch { return d; } },
   set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch { return false; } }
@@ -50,6 +59,7 @@ const LocalNet = {
   fire(p) { this.subs.forEach(s => { if (p === s.p || p.startsWith(s.p + "/")) s.cb(this.read(s.p)); }); },
   on(p, cb) { const s = { p, cb }; this.subs.push(s); setTimeout(() => this.subs.includes(s) && cb(this.read(p))); return () => this.subs = this.subs.filter(x => x !== s); },
   async set(p, v) { if (v == null) localStorage.removeItem(this.pre + p); else store.set(this.pre + p, v); this.ch.postMessage(p); this.fire(p); },
+  async update(b, o) { for (const k in o) await this.set(b + "/" + k, o[k]); },
   now: () => Date.now(),
   presence(p) { this.set(p, true); const f = () => this.set(p, null); addEventListener("pagehide", f); return () => { removeEventListener("pagehide", f); f(); }; },
   onConn(cb) { cb(true); }
@@ -71,6 +81,7 @@ const FireNet = {
   logout() { return this.auth.signOut(); },
   on(p, cb, err) { const r = this.db.ref(p), f = s => cb(s.val()); r.on("value", f, err || (e => console.warn(p, e.message))); return () => r.off("value", f); },
   set(p, v) { return this.db.ref(p).set(v ?? null); },
+  update(b, o) { return this.db.ref(b).update(o); },
   now() { return Date.now() + this.off; },
   presence(p) {
     const c = this.db.ref(".info/connected"), r = this.db.ref(p);
@@ -141,27 +152,54 @@ const Snd = {
       winner() { T.noise(t, 2.2, .3, 150, 6000, { peak: .95 }); for (let i = 0; i < 16; i++) T.tone(55 + i, t + i * .137, .13, .07, "triangle"); const s = t + 2.2;[[48, 60, 64, 67], [53, 60, 65, 69], [55, 62, 67, 71], [48, 64, 67, 72, 76]].forEach((c, i) => T.chord(c, s + [0, .5, .85, 1.2][i], i === 3 ? 3 : .42, .05)); [72, 76, 79, 84, 88, 91, 96].forEach((m, i) => T.bell(m, s + 1.2 + i * .09, .13, 1.4)); [96, 91, 88, 91, 96, 100].forEach((m, i) => T.bell(m, s + 2.1 + i * .13, .08, 1)); }
     }[name] || (() => { }))();
   },
-  /* An original 16-bar loop: electric piano, warm pad, round bass, light shaker, no drum kit */
-  music(on) {
-    if (!this.c || !!this.mus === on) return;
-    if (!on) { const b = this.mus; this.mus = null; clearInterval(b.iv); b.g.gain.cancelScheduledValues(0); b.g.gain.setTargetAtTime(0, this.c.currentTime, .35); setTimeout(() => { b.g.disconnect(); b.e.disconnect(); }, 2500); return; }
-    const g = this.c.createGain(); g.gain.value = .0001; g.gain.setTargetAtTime(.75, this.c.currentTime, .5); g.connect(this.m);
+  /* ----- Music: three original loops, no drum kit. Chosen in Settings. ----- */
+  ep(m, t, len, v, bus, e) { // electric piano
+    const c = this.c, f = this.hz(m), o = c.createOscillator(), md = c.createOscillator(), mg = c.createGain(), g = c.createGain();
+    o.frequency.value = f; md.frequency.value = f * 2; mg.gain.setValueAtTime(f * 1.1, t); mg.gain.exponentialRampToValueAtTime(f * .08, t + .5); md.connect(mg).connect(o.frequency);
+    g.gain.setValueAtTime(.0001, t); g.gain.linearRampToValueAtTime(v, t + .008); g.gain.exponentialRampToValueAtTime(v * .35, t + len * .6); g.gain.exponentialRampToValueAtTime(.0001, t + len);
+    o.connect(g); g.connect(bus); if (e) g.connect(e); o.start(t); md.start(t); o.stop(t + len + .05); md.stop(t + len + .05);
+  },
+  low(m, t, len, v, bus) { this.tone(m, t, len, v, "triangle", { lp: 380, bus, a: .012, hold: 1 }); this.tone(m, t, len, v * .7, "sine", { bus, a: .012, hold: 1 }); },
+  styles: {
+    // After Hours: slow, confident groove in a minor key
+    hours: { bpm: 90, swing: .2, ch: [[38, [57, 60, 64, 65]], [38, [57, 60, 64, 65]], [43, [57, 59, 65, 64]], [43, [57, 59, 62, 65]], [46, [57, 60, 62, 65]], [46, [57, 60, 62, 65]], [45, [55, 60, 62, 64]], [45, [55, 58, 61, 65]]],
+      step(T, st, bar, root, ch, t, S, g, e, calm) {
+        const b = { 0: [0, 3], 3: [0, 1.4], 6: [12, 1.2], 7: [7, 1.6], 10: [0, 2.4], 14: [10, 1.4] }[st]; if (b) T.low(root + b[0], t, S * b[1], .1, g);
+        if (st === 0) ch.forEach(m => T.tone(m, t, S * 17, .02, "sawtooth", { lp: 620, a: .6, hold: 1, bus: g }));
+        if (st === 3 || (st === 10 && bar % 2)) ch.forEach((m, k) => T.ep(m, t + k * .009, st === 3 ? 1.5 : .6, .085, g, e));
+        if (calm) return;
+        if (st === 4 || st === 12) { T.noise(t, .09, .1, 1900, 1500, { q: 2.5, peak: .04, bus: g }); T.noise(t + .012, .07, .06, 2600, 2000, { q: 2, peak: .04, bus: g }); }
+        if (st % 2 === 0) T.noise(t, .045, st % 4 === 2 ? .022 : .01, 7500, 8500, { type: "highpass", peak: .1, bus: g });
+        const l = bar % 4 === 1 ? { 6: 69, 8: 72, 11: 69 } : bar % 4 === 3 ? { 6: 67, 9: 65, 12: 62 } : {}; if (l[st]) T.tone(l[st], t, .32, .085, "sawtooth", { lp: 1300, bus: g, echo: e });
+      } },
+    // Slow Burn: warm and spacious
+    burn: { bpm: 74, swing: .1, ch: [[41, [56, 60, 63, 67]], [46, [56, 60, 62, 65]], [39, [55, 58, 62, 65]], [44, [55, 60, 63, 67]]],
+      step(T, st, bar, root, ch, t, S, g, e, calm) {
+        if (st === 0 || st === 10) T.low(root, t, S * (st ? 5 : 9), .09, g);
+        if (st === 0) ch.forEach(m => T.tone(m, t, S * 17, .024, "sawtooth", { lp: 700, a: .9, hold: 1, bus: g }));
+        const arp = { 2: 0, 4: 1, 6: 2, 8: 3, 11: 2, 14: 1 }[st]; if (arp != null) T.ep(ch[arp] + (bar % 2 && st > 6 ? 12 : 0), t, 1.8, .11, g, e);
+        if (!calm && st % 4 === 2) T.noise(t, .05, .013, 7500, 8500, { type: "highpass", peak: .1, bus: g });
+      } },
+    // Night Drive: sleek pulsing synth
+    drive: { bpm: 104, swing: 0, ch: [[45, [57, 60, 64, 67]], [45, [57, 60, 64, 71]], [41, [57, 60, 64, 65]], [41, [57, 60, 64, 67]], [38, [57, 60, 62, 65]], [38, [57, 62, 64, 65]], [40, [57, 59, 62, 64]], [40, [56, 59, 62, 64]]],
+      step(T, st, bar, root, ch, t, S, g, e, calm) {
+        if (st % 2 === 0) T.low(root - (root > 43 ? 12 : 0) + (st === 14 ? 12 : 0), t, S * 1.6, st % 4 ? .045 : .06, g);
+        if (st === 0) ch.forEach(m => T.tone(m, t, S * 17, .04, "sawtooth", { lp: 1100, a: .4, hold: 1, bus: g }));
+        const open = 1100 + 1500 * (.5 - .5 * Math.cos((bar * 16 + st) / 128 * 2 * Math.PI));
+        if (!calm || st % 4 === 0) T.tone(ch[[0, 2, 1, 3, 2, 1, 3, 2][st % 8]] + (st % 8 > 4 ? 12 : 0), t, .32, .2, "sawtooth", { lp: open, bus: g, echo: e });
+        if (!calm && st % 4 === 2) T.noise(t, .04, .018, 7500, 8500, { type: "highpass", peak: .1, bus: g });
+      } }
+  },
+  ahead: 1.3,
+  music(on, style = "hours", calm = false) {
+    if (!this.c) return; if (!this.styles[style]) style = "hours";
+    if (this.mus && on && this.mus.style === style) { this.mus.calm = calm; this.mus.g.gain.setTargetAtTime(calm ? .55 : .95, this.c.currentTime, .8); return; }
+    if (this.mus) { const b = this.mus; this.mus = null; clearInterval(b.iv); b.g.gain.cancelScheduledValues(0); b.g.gain.setTargetAtTime(0, this.c.currentTime, .35); setTimeout(() => { b.g.disconnect(); b.e.disconnect(); }, 2500); }
+    if (!on) return;
+    const g = this.c.createGain(); g.gain.value = .0001; g.gain.setTargetAtTime(calm ? .55 : .95, this.c.currentTime, .5); g.connect(this.m);
     const e = this.c.createGain(); e.gain.value = .8; e.connect(this.echo);
-    const b = this.mus = { g, e, i: 0, next: this.c.currentTime + .1 };
-    const S = 60 / 104 / 4;
-    const prog = [[50, [60, 65, 69, 76]], [55, [59, 65, 69, 76]], [48, [59, 64, 67, 74]], [57, [60, 64, 67, 71]], [53, [60, 64, 69, 72]], [55, [59, 65, 69, 74]], [52, [59, 62, 67, 74]], [57, [61, 64, 67, 73]]];
-    const lead = { 0: [[0, 81], [3, 84], [6, 83], [8, 79], [14, 76]], 1: [[2, 77], [6, 81], [10, 79]], 2: [[0, 76], [3, 79], [6, 83], [10, 86]], 3: [[0, 84], [6, 83], [8, 79]], 4: [[0, 81], [3, 84], [6, 88], [10, 86]], 5: [[0, 83], [6, 81], [10, 79]], 6: [[0, 79], [3, 83], [6, 86], [8, 88]], 7: [[0, 85], [6, 81]] };
-    const run = () => {
-      while (b.next < this.c.currentTime + 1.3) {
-        const st = b.i % 16, bar = Math.floor(b.i / 16) % 16, [root, ch] = prog[bar % 8], t = Math.max(b.next, this.c.currentTime) + (st % 2 ? S * .16 : 0);
-        if (st === 0) ch.forEach(m => this.tone(m, t, S * 17, .013, "sawtooth", { lp: 750, a: .4, hold: 1, bus: g }));
-        if ([0, 3, 6, 11].includes(st)) this.tone((root > 52 ? root - 12 : root) - (st === 11 ? 0 : 0) + (st === 6 ? 7 : 0), t, S * 3, .17, "triangle", { lp: 420, bus: g });
-        if ([2, 5, 10, 13].includes(st)) ch.forEach((m, k) => { this.tone(m, t + k * .006, .38, .034, "sine", { bus: g, echo: e }); this.tone(m + 12, t + k * .006, .16, .012, "triangle", { bus: g }); });
-        if (st % 2 === 0) this.noise(t, .05, st % 4 === 2 ? .028 : .013, 7000, 8000, { type: "highpass", peak: .1, bus: g });
-        if (bar >= 4) (lead[bar % 8] || []).forEach(([s, m]) => { if (s === st) { this.tone(m, t, .55, .07, "sine", { bus: g, echo: e }); this.tone(m + 12, t, .2, .018, "triangle", { bus: g }); } });
-        b.next += S; b.i++;
-      }
-    };
+    const sty = this.styles[style], b = this.mus = { g, e, i: 0, next: this.c.currentTime + .1, style, calm }, S = 60 / sty.bpm / 4;
+    const run = () => { while (b.next < this.c.currentTime + this.ahead) { const st = b.i % 16, bar = Math.floor(b.i / 16), [root, ch] = sty.ch[bar % sty.ch.length]; sty.step(this, st, bar % 8, root, ch, Math.max(b.next, this.c.currentTime) + (st % 2 ? S * sty.swing : 0), S, g, e, b.calm); b.next += S; b.i++; } };
     run(); b.iv = setInterval(run, 150);
   }
 };

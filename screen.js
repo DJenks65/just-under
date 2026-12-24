@@ -4,7 +4,7 @@ function Screen(room, preview) {
   const app = $("#app"); let S = null, bankShown = {}, ansT = null, confT = 0;
   app.innerHTML = `<div id="stage" data-mood="title"><div id="glow"></div><div id="band"><i></i><i></i><i></i><i></i></div>
     <div class="scene" id="s-title"><svg id="str" viewBox="0 0 1920 1080"><path fill="none" stroke-width="12" stroke-linecap="round"/></svg><div id="t-name"></div><div id="t-low"><div><div id="t-sub"></div><div id="t-in"></div></div><div class="join" id="t-join"></div></div></div>
-    <div class="scene" id="s-game"><div id="hud"><span id="h-n"></span><span id="h-mult" hidden></span><span class="grow"></span><span id="h-code"></span></div>
+    <div class="scene" id="s-game"><div id="hud"><span id="h-n"></span><span id="h-mult" hidden></span><span class="grow"></span><span id="h-rule"></span><span id="h-code"></span></div>
       <div id="timer"><svg viewBox="0 0 124 124"><circle cx="62" cy="62" r="54" fill="none" stroke="#ffffff33" stroke-width="12"/><circle cx="62" cy="62" r="54" fill="none" stroke="#fff" stroke-width="12" stroke-dasharray="339.3" stroke-linecap="round"/></svg><b class="num"></b></div>
       <div id="q-wrap"><div id="q-text"></div></div><div id="answer"><small>The answer is</small><b class="num"></b></div><div id="pods"></div></div>
     <div class="scene" id="s-final"><h2><span>Final</span><span>Question</span></h2><p>Go big: you can play every point you have</p></div>
@@ -19,9 +19,17 @@ function Screen(room, preview) {
     const from = bankShown[i] ?? to; bankShown[i] = to; cancelAnimationFrame(el._r); if (from === to || reduced()) return void txt(el, num0(to));
     const t0 = performance.now(), f = t => { const k = Math.min(1, (t - t0) / 1100), e = 1 - (1 - k) ** 3; txt(el, num0(from + (to - from) * e)); if (k < 1) el._r = requestAnimationFrame(f); }; el._r = requestAnimationFrame(f);
   };
-  const cell = (el, st, html) => { if (el.dataset.k === st + html) return; const first = !el.dataset.k; el.dataset.k = st + html; el.dataset.s = st; const v = $(".cv", el); v.innerHTML = html; v.style.fontSize = ""; if (v.scrollWidth > el.clientWidth - 12) fit(v, 38, 16, el.clientWidth - 12, 999); el.classList.remove("pop"); if (!first && st !== "wait") { void el.offsetWidth; el.classList.add("pop"); } };
+  const cell = (el, st, html) => { if (el.dataset.k === st + html) return; const first = !el.dataset.k; el.dataset.k = st + html; el.dataset.s = st; const v = $(".cv", el); v.innerHTML = html; v.style.fontSize = ""; if (v.scrollWidth > el.clientWidth - 12) fit(v, 38, 13, el.clientWidth - 12, 999); el.classList.remove("pop"); if (!first && st !== "wait") { void el.offsetWidth; el.classList.add("pop"); } };
   const mood = s => s.phase === "question" && s.round ? (s.round.stage === "answer" ? "answer" : s.round.final ? "finalround" : s.round.stage) : s.phase === "board" ? (s.final ? "finalround" : "wager") : s.phase;
   const scene = s => ({ title: "s-title", final: "s-final", winner: "s-winner" }[s.phase] || "s-game");
+
+  /* How the teams fit: A = big cards, B = small cards, C = a wall of tiles for a crowd */
+  const layout = n => {
+    let D; if (n <= 4) D = { kind: "A", q: 520 };
+    else if (n <= 12) { const cols = Math.ceil(n / 2); D = { kind: "B", cols, th: 184, q: 1080 - 140 - 52 - 26 - 2 * 184 - 14 }; }
+    else { const cols = n <= 20 ? 5 : n <= 36 ? 6 : n <= 56 ? 8 : 10, rows = Math.ceil(n / cols), H = rows <= 4 ? 350 : rows <= 6 ? 440 : 540, th = Math.min(84, Math.floor((H - 6 * (rows - 1)) / rows)); D = { kind: "C", cols, th, fs: Math.min(28, Math.floor(th * .39)), q: 1080 - 140 - 52 - 26 - (th + 6) * rows }; }
+    stage.style.setProperty("--qh", D.q + "px"); return D;
+  };
 
   function render(s) {
     const old = S; if (old && s.seq < old.seq) return; S = s; const isAns = s.phase === "question" && s.round?.stage === "answer", wasAns = old?.phase === "question" && old?.round?.stage === "answer" && old.round.id === s.round?.id;
@@ -40,45 +48,59 @@ function Screen(room, preview) {
     if (s.phase === "title" && (!old || old.phase !== "title")) { t0 = performance.now() + (old ? 450 : 100); cancelAnimationFrame(raf); raf = requestAnimationFrame(titleFrame); }
     txt($("#t-sub"), s.sub);
     const jn = $("#t-join"); if (jn.dataset.v !== s.url) { jn.dataset.v = s.url; jn.innerHTML = `${qrSvg(s.url)}<div>Scan to join<b>${esc(s.code)}</b><small>${esc(s.url.replace(/^\w+:\/\//, "").replace(/\?.*/, "")).slice(0, 80)}</small></div>`; }
-    const ti = $("#t-in"), have = s.players.filter(p => p.on); $$("span", ti).forEach(x => { if (!have.some(p => p.i == x.dataset.i)) x.remove(); });
-    have.forEach(p => { let x = $(`[data-i="${p.i}"]`, ti); if (!x) { x = document.createElement("span"); x.dataset.i = p.i; x.style.setProperty("--c", COLORS[p.i]); ti.append(x); } txt(x, p.name); });
+    jn.hidden = !s.showCode; $("#t-low").classList.toggle("solo", !s.showCode);
+    const ti = $("#t-in"), have = s.players.filter(p => p.on), crowd = have.length > 10, chips = crowd ? [{ i: "all", name: `${have.length} players are in` }] : have;
+    $$("span", ti).forEach(x => { if (!chips.some(p => p.i == x.dataset.i)) x.remove(); });
+    chips.forEach(p => { let x = $(`[data-i="${p.i}"]`, ti); if (!x) { x = document.createElement("span"); x.dataset.i = p.i; x.style.setProperty("--c", crowd ? "#c4402f" : COLORS[p.i]); ti.append(x); } txt(x, p.name); });
 
+    const D = layout(s.players.length), QH = D.q;
     /* question */
     const r = s.phase === "question" ? s.round : null;
-    txt($("#h-n"), r ? (r.final ? "Final question" : "Question " + r.n) : s.final ? "Final question" : s.title); txt($("#h-code"), "Room " + s.code);
+    txt($("#h-n"), r ? (r.final ? "Final question" : "Question " + r.n) : s.final ? "Final question" : s.title); txt($("#h-code"), s.showCode ? "Room " + s.code : ""); txt($("#h-rule"), r?.stage === "guess" ? ruleText(r.fmt, s.rule, r.np) : "");
     const m = $("#h-mult"); m.hidden = s.mult === 1; if (txt(m, s.mult + "x points") && s.mult > 1) { m.classList.remove("pop"); void m.offsetWidth; m.classList.add("pop"); }
-    const qt = $("#q-text"), q = r ? r.text : "Get ready"; if (txt(qt, q)) { fit(qt, 118, 40, 1700, 500); }
+    const qt = $("#q-text"), q = r ? r.text : "Get ready"; if (txt(qt, q) | (qt.dataset.h !== String(QH))) { qt.dataset.h = QH; fit(qt, 118, 30, 1700, QH * .56); }
     if (r && old?.round?.id !== r.id) { qt.classList.remove("in"); void qt.offsetWidth; qt.classList.add("in"); }
-    if (isAns) { const a = $("#answer b"); if (txt(a, fmtVal(r.answer, r)) || !wasAns) fit(a, 250, 60, 1700, 300); }
+    if (isAns) { const a = $("#answer b"); if (txt(a, fmtVal(r.answer, r)) || !wasAns) fit(a, Math.min(250, QH * .48), 50, 1700, QH * .56); }
     stage.classList.toggle("ans", isAns);
 
     /* teams */
-    const pods = $("#pods"); if (pods.children.length !== s.players.length) pods.innerHTML = s.players.map(p => `<div class="pod" style="--c:${COLORS[p.i]}"><header><span></span><em hidden>Leader</em></header><div class="bank num"></div><div class="cells"><div class="cell"><small>Playing</small><div class="cv num"></div></div><div class="cell"><small>Guess</small><div class="cv num"></div></div></div><div class="res"></div></div>`).join("");
+    const pods = $("#pods"), ids = D.kind + s.players.map(p => p.i).join(); if (pods.dataset.ids !== ids) {
+      pods.dataset.ids = ids; pods.className = "k" + D.kind; pods.style.cssText = D.kind === "A" ? "" : `grid-template-columns:repeat(${D.cols},1fr);--th:${D.th}px;--fs:${D.fs}px`;
+      pods.innerHTML = s.players.map(p => D.kind === "C" ? `<div class="pod tile" style="--c:${COLORS[p.i]}"><div class="pn"></div><div class="ts num"><b class="bank num"></b><span class="tv"></span></div></div>`
+        : `<div class="pod" style="--c:${COLORS[p.i]}"><header><span class="pn"></span>${D.kind === "A" ? "<em hidden>Leader</em>" : '<b class="bank num"></b>'}</header>${D.kind === "A" ? '<div class="bank num"></div>' : ""}<div class="cells"><div class="cell"><small>Playing</small><div class="cv num"></div></div><div class="cell"><small>Guess</small><div class="cv num"></div></div></div><div class="res"></div></div>`).join("");
+    }
     const results = () => {
-      const top = Math.max(...S.players.map(p => p.bank)), tie = S.players.every(p => p.bank === top);
-      S.players.forEach((p, k) => { const el = pods.children[k]; setBank($(".bank", el), p.i, p.bank); $("em", el).hidden = tie || p.bank !== top; const res = S.phase === "question" && S.round?.stage === "answer" && p.res !== "hid" ? p.res : null;
-        el.classList.toggle("r", !!res); el.classList.toggle("win", res === "win"); el.classList.toggle("over", res === "over"); el.classList.toggle("safe", res === "safe" || res === "none"); el.classList.toggle("dim", !!res && res !== "win");
-        if (res) $(".res", el).textContent = { win: (p.g === S.round.answer ? "Exactly right!" : "Closest!") + (p.d == null ? "" : " +" + num0(p.d)), over: "Over" + (p.d == null ? "" : " " + num0(p.d)), safe: "No change", none: "No guess" }[res]; });
+      const P = S.players, top = Math.max(...P.map(p => p.bank)), tie = P.every(p => p.bank === top), ans = S.phase === "question" && S.round?.stage === "answer";
+      P.forEach((p, k) => {
+        const el = pods.children[k]; if (!el) return; setBank($(".bank", el), p.i, p.bank); const em = $("em", el), lead = !tie && p.bank === top; if (em) em.hidden = !lead; el.classList.toggle("lead", lead);
+        const res = ans && !p.sit && p.res !== "hid" ? p.res : null, bad = ["over", "low", "last", "skip"].includes(res);
+        el.classList.toggle("r", !!res); el.classList.toggle("win", res === "win"); el.classList.toggle("over", bad); el.classList.toggle("safe", !!res && !bad && res !== "win");
+        const t = $(".res", el), d = p.d == null ? "" : " " + num0(p.d); if (t) { txt(t, res ? { win: (p.g === S.round.answer ? "Exactly right!" : "Closest!") + (p.d == null ? "" : " +" + num0(p.d)), over: "Over" + d, low: "Too low" + d, last: "Lowest" + d, skip: "No guess" + d, lowbest: "Closest, but too low", safe: "No change", none: "No guess" }[res] : ""); if (res) { t.style.fontSize = ""; if (t.scrollWidth > t.clientWidth) fit(t, 30, 14, t.clientWidth, 999); } }
+      });
     };
     s.players.forEach((p, k) => {
-      const el = pods.children[k], [w, g] = $$(".cell", el); txt($("header span", el), p.name);
-      const lk = `${LOCK} <span style="font-size:.72em">Locked</span>`;
-      cell(w, !r ? "wait" : p.w != null ? "show" : p.wl ? "lock" : "wait", !r ? "–" : p.w != null ? num0(p.w) : p.wl ? lk : "…");
-      cell(g, !r ? "wait" : p.gr ? "show" : p.gl ? "lock" : "wait", !r || r.stage === "wager" ? "–" : p.gr ? esc(fmtVal(p.g, r)) : p.gl ? lk : r.stage === "guess" ? "…" : "Hidden");
+      const el = pods.children[k]; txt($(".pn", el), p.name); const inQ = r && !p.sit;
+      if (D.kind === "C") {
+        const a = !inQ ? "" : p.w != null ? num0(p.w) : p.wl ? LOCK : "…", b = !inQ || r.stage === "wager" ? "" : p.gr ? `<b>${esc(fmtVal(p.g, r))}</b>` : p.gl ? LOCK : r.stage === "guess" ? "…" : "–", h = p.sit ? "Next question" : b ? `${a} <i>/</i> ${b}` : a, t = $(".tv", el);
+        if (t.dataset.h !== h) { t.dataset.h = h; t.innerHTML = h; } el.classList.toggle("todo", !!inQ && (r.stage === "wager" ? !p.wl : r.stage === "guess" && !p.gl)); return;
+      }
+      const [w, g] = $$(".cell", el), lk = `${LOCK} <span style="font-size:.72em">Locked</span>`;
+      cell(w, !inQ ? "wait" : p.w != null ? "show" : p.wl ? "lock" : "wait", p.sit ? "Next" : !r ? "–" : p.w != null ? num0(p.w) : p.wl ? lk : "…");
+      cell(g, !inQ ? "wait" : p.gr ? "show" : p.gl ? "lock" : "wait", !inQ || r.stage === "wager" ? "–" : p.gr ? esc(fmtVal(p.g, r)) : p.gl ? lk : r.stage === "guess" ? "…" : "Hidden");
     });
     clearTimeout(ansT); if (isAns && (!wasAns || ansT)) { if (old && !old._late) { s._late = false; ansT = setTimeout(() => { ansT = null; results(); }, wasAns && !ansT ? 0 : 2400); } else results(); } else { ansT = null; results(); }
 
     /* winner */
     if (s.phase === "winner" && old?.phase !== "winner") {
-      const top = Math.max(...s.players.map(p => p.bank)), w = s.players.filter(p => p.bank === top);
-      txt($("#w-lead"), w.length > 1 ? "It's a tie between" : "And the winner is"); txt($("#w-name"), w.map(p => p.name).join(" & ")); fit($("#w-name"), 270, 70, 1740, 480); txt($("#w-amt"), pts(top));
-      $("#w-rest").innerHTML = s.players.filter(p => p.bank !== top).sort((a, b) => b.bank - a.bank).map(p => `<span>${esc(p.name)} ${num0(p.bank)}</span>`).join("");
+      const top = Math.max(0, ...s.players.map(p => p.bank)), w = s.players.filter(p => p.bank === top), few = w.slice(0, 5).map(p => p.name);
+      txt($("#w-lead"), w.length > 1 ? (w.length > 3 ? `A ${w.length}-way tie` : "It's a tie between") : "And the winner is"); txt($("#w-name"), few.join(" & ") + (w.length > 5 ? ` & ${w.length - 5} more` : "")); fit($("#w-name"), 270, 60, 1740, 480); txt($("#w-amt"), pts(top));
+      $("#w-rest").innerHTML = s.players.filter(p => p.bank !== top).sort((a, b) => b.bank - a.bank).slice(0, 4).map(p => `<span>${esc(p.name)} ${num0(p.bank)}</span>`).join("");
       if (!reduced()) setTimeout(() => S.phase === "winner" && confetti(), 2300);
     }
     if (s.phase !== "winner") confT = 0;
 
     /* sound, when it's set to come from this screen */
-    if (!preview) { const mine = s.audio === "screen"; $("#hint").hidden = !!document.fullscreenElement && (!mine || !!Snd.c); $("#hint").textContent = mine && !Snd.c ? "Click for sound and full screen" : "Click for full screen"; Snd.setVol(s.vol / 100); Snd.music(mine && s.music); if (mine && old && s.fx && s.fx.n !== old.fx?.n) Snd.play(s.fx.k); }
+    if (!preview) { const mine = s.audio === "screen"; $("#hint").hidden = !!document.fullscreenElement && (!mine || !!Snd.c); $("#hint").textContent = mine && !Snd.c ? "Click for sound and full screen" : "Click for full screen"; Snd.setVol(s.vol / 100); Snd.music(mine && s.music, s.song, s.phase !== "title"); if (mine && old && s.fx && s.fx.n !== old.fx?.n) Snd.play(s.fx.k); }
   }
   /* Title: letters jump at the line and it twangs like a string. Now and then one goes over. */
   let letters = [], t0 = 0, raf = 0; const LINE = 196, REST = 14, CYCLE = 5.2;
@@ -126,7 +148,7 @@ function Screen(room, preview) {
   try { src?.postMessage("lii-hello", "*"); } catch { }
   if (preview) return;
   const h = document.createElement("button"); h.id = "hint"; h.textContent = "Click for full screen"; document.body.append(h);
-  const full = () => { Snd.unlock(); if (S) Snd.music(S.audio === "screen" && S.music); if (!document.fullscreenElement) document.documentElement.requestFullscreen?.().catch(() => { }); h.hidden = true; };
+  const full = () => { Snd.unlock(); if (S) Snd.music(S.audio === "screen" && S.music, S.song, S.phase !== "title"); if (!document.fullscreenElement) document.documentElement.requestFullscreen?.().catch(() => { }); h.hidden = true; };
   addEventListener("click", full); addEventListener("keydown", e => { if (e.key === "f" || e.key === "Enter") full(); });
   document.addEventListener("fullscreenchange", () => { if (!document.fullscreenElement) h.hidden = false; });
   if (!room) { h.textContent = "This link is missing a room code. Copy the screen link from the control panel."; return; }
